@@ -1,0 +1,55 @@
+
+const express = require("express");
+const router = express.Router();
+
+router.post("/", async (req,res)=>{
+
+    const redis = req.app.get("redis");
+    const TOTAL_SEATS = req.app.get("TOTAL_SEATS");
+
+    const seatKey = "available_seats";
+
+    let seats = await redis.get(seatKey);
+
+    if(seats === null){
+        await redis.set(seatKey, TOTAL_SEATS);
+        seats = TOTAL_SEATS;
+    }
+
+    seats = parseInt(seats);
+
+    if(seats <= 0){
+        return res.json({
+            success:false,
+            message:"No seats available"
+        });
+    }
+
+    const lockKey = "seat_lock";
+
+    const locked = await redis.set(lockKey, "locked", "NX", "PX", 2000);
+
+    if(!locked){
+        return res.json({
+            success:false,
+            message:"Another booking in progress, try again"
+        });
+    }
+
+    seats -= 1;
+
+    await redis.set(seatKey, seats);
+
+    const bookingId = Date.now();
+
+    await redis.del(lockKey);
+
+    res.json({
+        success:true,
+        bookingId: bookingId,
+        remaining: seats
+    });
+
+});
+
+module.exports = router;
